@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { BrandLogo } from "./Bits";
 import LeafMascot from "./LeafMascot";
+import PasswordField from "./PasswordField";
 import { useAuth } from "../context/AuthContext";
 
 // Dedicated owner sign-in. There is no registration here on purpose: the owner
@@ -34,7 +35,7 @@ export default function OwnerAuth({ onBack }: { onBack: () => void }) {
         {!configured && <p className="card bg-[#FFE9A8] p-3 text-sm font-semibold">The store isn't connected to its database yet. Add your Supabase URL and key to <code>.env.local</code>, then restart.</p>}
         <form onSubmit={submit} className="space-y-3">
           <input name="email" type="email" className="input" placeholder="Owner email" autoComplete="email" required />
-          {mode === "login" && <input name="password" type="password" className="input" placeholder="Password" autoComplete="current-password" required />}
+          {mode === "login" && <PasswordField name="password" placeholder="Password" autoComplete="current-password" />}
           {err && <p role="alert" className="text-sm font-bold text-[#B3261E]">{err}</p>}{ok && <p role="status" className="text-sm font-bold">{ok}</p>}
           <button disabled={busy || !configured} className="btn-primary w-full disabled:opacity-60">{busy && <Loader2 size={16} className="animate-spin" />}{mode === "login" ? "Log in as Owner" : "Send reset link"}</button>
         </form>

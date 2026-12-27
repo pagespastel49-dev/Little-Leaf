@@ -78,19 +78,32 @@ export async function saveBrand(patch: Partial<BrandSettings>, logo?: Blob | nul
 export const saveStore = async (patch: Partial<StoreSettings>) => must<StoreSettings>(await supabase.from("store_settings").update(patch).eq("id", 1).select().single());
 
 const statusMap: Record<string, OrderStatus> = { paid: "Paid", pending: "Pending", failed: "Failed", refunded: "Refunded" };
-interface OrderDb { id: string; order_number: string | null; customer_id: string; total_amount: number; payment_status: string; created_at: string; order_items: { product_name: string }[]; }
-export async function listOrders(all: boolean): Promise<OrderRow[]> {
-  const rows = must<OrderDb[]>(await supabase.from("orders").select("id,order_number,customer_id,total_amount,payment_status,created_at,order_items(product_name)").order("created_at", { ascending: false }).limit(200));
-  let names: Record<string, string> = {};
+interface OrderDb { id: string; order_number: string | null; customer_id: string; total_amount: number; payment_status: string; created_at: string; order_items: { product_name: string }[]; payments: { razorpay_payment_id: string | null; status: string }[] }
+export interface RichOrder extends OrderRow { email: string; payment_id: string; pay_status: string }
+export async function listOrders(all: boolean): Promise<OrderRow[]> { return (await listOrdersRich(all)).map(({ email: _e, payment_id: _p, pay_status: _s, ...o }) => { void _e; void _p; void _s; return o; }); }
+export async function listOrdersRich(all: boolean): Promise<RichOrder[]> {
+  const rows = must<OrderDb[]>(await supabase.from("orders").select("id,order_number,customer_id,total_amount,payment_status,created_at,order_items(product_name),payments(razorpay_payment_id,status)").order("created_at", { ascending: false }).limit(200));
+  let names: Record<string, { n: string; e: string }> = {};
   if (all && rows.length) {
     const ids = [...new Set(rows.map((r) => r.customer_id))];
-    names = Object.fromEntries(must<{ id: string; full_name: string; email: string }[]>(await supabase.from("profiles").select("id,full_name,email").in("id", ids)).map((p) => [p.id, p.full_name || p.email]));
+    names = Object.fromEntries(must<{ id: string; full_name: string; email: string }[]>(await supabase.from("profiles").select("id,full_name,email").in("id", ids)).map((p) => [p.id, { n: p.full_name || p.email, e: p.email }]));
   }
-  return rows.map((r) => ({ id: r.order_number ?? r.id.slice(0, 8), customer: names[r.customer_id] ?? "", product: r.order_items.map((i) => i.product_name).join(", "),
-    amount: Number(r.total_amount), date: new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }), status: statusMap[r.payment_status] ?? "Pending" }));
+  return rows.map((r) => ({ id: r.order_number ?? r.id.slice(0, 8), customer: names[r.customer_id]?.n ?? "", email: names[r.customer_id]?.e ?? "",
+    product: r.order_items.map((i) => i.product_name).join(", "), amount: Number(r.total_amount),
+    date: new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+    status: statusMap[r.payment_status] ?? "Pending", payment_id: r.payments?.[0]?.razorpay_payment_id ?? "—", pay_status: r.payments?.[0]?.status ?? "" }));
 }
-export const ownerStats = async () => must<{ revenue: number; paid_orders: number; products: number; published_products: number; customers: number; best_sellers: { name: string; sales: number; revenue: number }[] }>(await supabase.rpc("owner_stats"));
-export const revenueSeries = async (range: string) => must<{ label: string; revenue: number }[]>(await supabase.rpc("revenue_series", { p_range: range }));
+export interface RichCustomer { id: string; full_name: string; email: string; created_at: string; location: string; country: string; orders: number; spent: number; products: number }
+export async function listCustomersRich(): Promise<RichCustomer[]> {
+  const ps = must<{ id: string; full_name: string; email: string; created_at: string; location: string; country: string }[]>(await supabase.from("profiles").select("id,full_name,email,created_at,location,country").order("created_at", { ascending: false }).limit(200));
+  const os = must<{ customer_id: string; total_amount: number }[]>(await supabase.from("orders").select("customer_id,total_amount").eq("payment_status", "paid"));
+  const byC = new Map<string, { total: number; n: number }>();
+  for (const o of os) { const b = byC.get(o.customer_id) ?? { total: 0, n: 0 }; b.total += Number(o.total_amount); b.n++; byC.set(o.customer_id, b); }
+  return ps.map((p) => ({ ...p, orders: byC.get(p.id)?.n ?? 0, spent: byC.get(p.id)?.total ?? 0, products: 0 }));
+}
+export const ownerStats = async () => must<{ revenue: number; today_revenue: number; month_revenue: number; paid_orders: number; pending_payments: number; failed_payments: number; products: number; published_products: number; draft_products: number; under_review_products: number; customers: number; units_sold: number; best_sellers: { name: string; sales: number; revenue: number }[] }>(await supabase.rpc("owner_stats"));
+export const revenueSeries = async (from: string, to: string) => must<{ label: string; revenue: number; orders: number }[]>(await supabase.rpc("revenue_series", { p_from: from, p_to: to }));
+export const productStats = async (from: string, to: string) => must<{ product_name: string; units: number; revenue: number; orders: number }[]>(await supabase.rpc("product_stats", { p_from: from, p_to: to }));
 export const listCustomers = async () => must<{ id: string; full_name: string; email: string; created_at: string }[]>(await supabase.from("profiles").select("id,full_name,email,created_at").order("created_at", { ascending: false }).limit(200));
 export const myAccess = async () => must<{ product_id: string; download_count: number; products: Product }[]>((await supabase.from("digital_product_access").select("product_id,download_count,products(*)").is("revoked_at", null).order("granted_at", { ascending: false })) as unknown as Res<{ product_id: string; download_count: number; products: Product }[]>);
 export const myMessages = async () => must<{ id: string; title: string; body: string; created_at: string; is_read: boolean }[]>(await supabase.from("customer_messages").select("*").order("created_at", { ascending: false }).limit(30));

@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { BrandLogo } from "./Bits";
 import LeafMascot from "./LeafMascot";
+import PasswordField from "./PasswordField";
 import { useAuth } from "../context/AuthContext";
 
 export default function AuthScreen({ onBack }: { onBack?: () => void }) {
@@ -12,7 +13,11 @@ export default function AuthScreen({ onBack }: { onBack?: () => void }) {
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); setErr(""); setOk(""); const f = new FormData(e.currentTarget);
     const email = String(f.get("email")).trim(), password = String(f.get("password") ?? ""), name = String(f.get("name") ?? "").trim();
-    if (mode === "signup" && (name.length < 2 || password.length < 8)) return setErr("Please enter your name and a password of at least 8 characters.");
+    if (mode === "signup") {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setErr("Please enter a valid email address.");
+      if (password.length < 8) return setErr("Please use a password of at least 8 characters.");
+      if (password !== String(f.get("confirm") ?? "")) return setErr("The two passwords don't match.");
+    }
     setBusy(true);
     try {
       if (mode === "login") await signIn(email, password);
@@ -34,7 +39,8 @@ export default function AuthScreen({ onBack }: { onBack?: () => void }) {
         <form onSubmit={submit} className="space-y-3">
           {mode === "signup" && <input name="name" className="input" placeholder="Full name" autoComplete="name" required />}
           <input name="email" type="email" className="input" placeholder="Email" autoComplete="email" required />
-          {mode !== "forgot" && <input name="password" type="password" className="input" placeholder="Password" autoComplete={mode === "login" ? "current-password" : "new-password"} required />}
+          {mode !== "forgot" && <PasswordField name="password" placeholder="Password" autoComplete={mode === "login" ? "current-password" : "new-password"} />}
+          {mode === "signup" && <PasswordField name="confirm" placeholder="Confirm password" autoComplete="new-password" />}
           {err && <p role="alert" className="text-sm font-bold text-[#B3261E]">{err}</p>}{ok && <p role="status" className="text-sm font-bold">{ok}</p>}
           <button disabled={busy || !configured} className="btn-primary w-full disabled:opacity-60">{busy && <Loader2 size={16} className="animate-spin" />}{mode === "login" ? "Log in as User" : mode === "signup" ? "Create account" : "Send reset link"}</button>
         </form>
